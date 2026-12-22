@@ -1,0 +1,8 @@
+{
+  "name": "Remix Loreblade",
+  "description": "An illustrated fantasy turn-based RPG boss battle powered by a decoupled quiz engine with zoomable diagrams, JSON import/export, and AI-powered explanations and quiz generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
