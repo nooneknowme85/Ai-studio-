@@ -70,8 +70,8 @@ const SAMPLE_SITE_CHAPTERS = [
   },
 ];
 
-const DEFAULT_QUIZZY_CATALOG_URL = 'https://quizzy.linkpc.net/catalog.json';
-const DEFAULT_QUIZZY_RETURN_URL = 'https://quizzy.linkpc.net/';
+const DEFAULT_QUIZZY_CATALOG_URL = 'https://nooneknowme85.github.io/QUIZZY/catalog.json';
+const DEFAULT_QUIZZY_RETURN_URL = 'https://nooneknowme85.github.io/QUIZZY/';
 
 const PRELOAD_IMAGE_URLS = Object.values(GAME_ART);
 const PRELOAD_DATA_URLS = SAMPLE_SITE_CHAPTERS.map((sample) => sample.url);
