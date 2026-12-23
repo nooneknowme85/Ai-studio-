@@ -17,7 +17,7 @@ import {
   SnakesBoardConfig,
   SnakesTurnResolution,
 } from './types/game';
-import { BOSSES, BUILTIN_PACKS } from './data/gameData';
+import { BOSSES, BUILTIN_PACKS, GAME_ART } from './data/gameData';
 import {
   BATTLE_SKILLS,
   HEROES,
@@ -57,17 +57,21 @@ import {
   renameFolderRecord,
 } from './lib/quizFolders';
 import { parseCatalogManifest, sanitizeExternalUrl } from './lib/catalog';
+import { shouldShowFirstVisitPreloader } from './lib/assetPreloader';
 
 const SAMPLE_SITE_CHAPTERS = [
   {
     id: 'site-sample-biological-classification',
-    url: '/assets/aistudio/biological-classification_f734e187.json',
+    url: `${import.meta.env.BASE_URL}assets/aistudio/biological-classification_f734e187.json`,
   },
   {
     id: 'site-sample-living-world',
-    url: '/assets/aistudio/chapter-3-the-living-world--prarambh-exercise-1-topicwise_d253ab26.json',
+    url: `${import.meta.env.BASE_URL}assets/aistudio/chapter-3-the-living-world--prarambh-exercise-1-topicwise_d253ab26.json`,
   },
 ];
+
+const PRELOAD_IMAGE_URLS = Object.values(GAME_ART);
+const PRELOAD_DATA_URLS = SAMPLE_SITE_CHAPTERS.map((sample) => sample.url);
 
 type LightboxConfig =
   | { mode: 'question' }
@@ -94,6 +98,7 @@ import { MenuDrawer } from './components/MenuDrawer';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { CatalogPickerModal } from './components/CatalogPickerModal';
 import { OutcomeModal } from './components/OutcomeModal';
+import { AssetPreloader } from './components/AssetPreloader';
 
 const SPEED_BONUS_SECONDS = 20;
 
@@ -161,9 +166,12 @@ export default function App() {
     return sanitizeExternalUrl(params.get('returnUrl'));
   });
   const [samplesLoading, setSamplesLoading] = useState(true);
-  const [samplesSlow, setSamplesSlow] = useState(false);
   const [samplesError, setSamplesError] = useState(false);
   const [samplesRetryNonce, setSamplesRetryNonce] = useState(0);
+  const [showPreloader, setShowPreloader] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return shouldShowFirstVisitPreloader(window.localStorage, window.location.search);
+  });
 
   // Hydrate folders and custom quizzes from IndexedDB (migrating legacy localStorage packs once)
   useEffect(() => {
@@ -184,24 +192,11 @@ export default function App() {
     [preloadedPacks, customPacks]
   );
 
-  // Preload the two real sample site JSON chapters and surface slow-internet loading states.
+  // Preload the two real sample site JSON chapters.
   useEffect(() => {
     let cancelled = false;
     setSamplesLoading(true);
     setSamplesError(false);
-
-    const conn =
-      typeof navigator !== 'undefined'
-        ? (navigator as Navigator & { connection?: { effectiveType?: string } }).connection
-        : undefined;
-    const initiallySlow =
-      typeof navigator !== 'undefined' &&
-      (!navigator.onLine || conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g');
-    setSamplesSlow(initiallySlow);
-
-    const slowTimer = window.setTimeout(() => {
-      if (!cancelled) setSamplesSlow(true);
-    }, 2200);
 
     async function loadSamples() {
       const params =
@@ -275,7 +270,6 @@ export default function App() {
         if (r.pack) loaded.push(r.pack);
         if (r.err) hadNetworkError = true;
       }
-      window.clearTimeout(slowTimer);
       if (cancelled) return;
       if (loaded.length > 0) {
         setPreloadedPacks(loaded);
@@ -289,13 +283,11 @@ export default function App() {
         setSamplesError(true);
       }
       setSamplesLoading(false);
-      setSamplesSlow(false);
     }
 
     void loadSamples();
     return () => {
       cancelled = true;
-      window.clearTimeout(slowTimer);
     };
   }, [samplesRetryNonce]);
 
@@ -2197,6 +2189,13 @@ export default function App() {
 
   return (
     <>
+      {showPreloader && (
+        <AssetPreloader
+          imageUrls={PRELOAD_IMAGE_URLS}
+          dataUrls={PRELOAD_DATA_URLS}
+          onComplete={() => setShowPreloader(false)}
+        />
+      )}
       {gameState === 'TITLE_MENU' || !currentQuestion || !activePack ? (
         activeView === 'studio' ? (
           <QuizStudioPage
@@ -2257,7 +2256,6 @@ export default function App() {
             }}
             onOpenMenu={() => setMenuOpen(true)}
             resourcesLoading={samplesLoading}
-            resourcesSlow={samplesSlow}
             resourcesError={samplesError}
             onRetryResources={() => setSamplesRetryNonce((n) => n + 1)}
           />

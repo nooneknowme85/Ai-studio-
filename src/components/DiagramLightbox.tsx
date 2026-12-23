@@ -3,13 +3,6 @@ import { Loader2, Minus, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { DiagramPin, QuizQuestion } from '../types/game';
 import { SvgDiagram } from './SvgDiagrams';
 
-function isBrowserSlowConnection(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  if (!navigator.onLine) return true;
-  const conn = (navigator as Navigator & { connection?: { effectiveType?: string } }).connection;
-  return conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g';
-}
-
 interface DiagramLightboxProps {
   question?: QuizQuestion;
   imageUrl?: string;
@@ -45,28 +38,22 @@ export function DiagramLightbox({
   const [imgStatus, setImgStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>(() =>
     hasRemoteImage ? 'loading' : 'idle'
   );
-  const [imgSlow, setImgSlow] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     if (!hasRemoteImage) {
       setImgStatus('idle');
-      setImgSlow(false);
       return;
     }
 
     const el = imgRef.current;
     if (el && el.complete && el.naturalWidth > 0) {
       setImgStatus('loaded');
-      setImgSlow(false);
       return;
     }
 
     setImgStatus('loading');
-    setImgSlow(isBrowserSlowConnection());
-    const slowTimer = window.setTimeout(() => setImgSlow(true), 2200);
-    return () => window.clearTimeout(slowTimer);
   }, [hasRemoteImage, resolvedImageUrl, retryNonce]);
 
   useEffect(() => {
@@ -213,11 +200,9 @@ export function DiagramLightbox({
                     draggable={false}
                     onLoad={() => {
                       setImgStatus('loaded');
-                      setImgSlow(false);
                     }}
                     onError={() => {
                       setImgStatus('error');
-                      setImgSlow(false);
                     }}
                     className={`max-w-full max-h-[82vh] object-contain mix-blend-multiply contrast-[1.03] transition-opacity duration-200 ${
                       imgStatus === 'loaded' ? 'opacity-100' : 'opacity-0'
@@ -231,12 +216,7 @@ export function DiagramLightbox({
                       className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#efe8da]/92 text-[#3a3123] p-6"
                     >
                       <Loader2 className="w-7 h-7 text-[#b87b12] animate-spin" />
-                      <span className="text-sm font-semibold">Image is loading...</span>
-                      {imgSlow && (
-                        <span className="text-xs font-medium text-[#8a5508] text-center max-w-sm">
-                          Loading resources, please wait — your internet is slow
-                        </span>
-                      )}
+                      <span className="text-sm font-semibold">Loading image...</span>
                     </div>
                   )}
 
@@ -254,13 +234,12 @@ export function DiagramLightbox({
               ) : (
                 <div className="flex flex-col items-center justify-center gap-3 p-6 text-[#5b5346]">
                   <span className="text-sm font-medium text-center">
-                    Image could not be loaded (check your internet connection)
+                    Image could not be loaded.
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       setImgStatus('loading');
-                      setImgSlow(isBrowserSlowConnection());
                       setRetryNonce((n) => n + 1);
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1e1b17] text-[#f5f0e6] text-xs font-semibold hover:bg-[#332d25] transition-colors"

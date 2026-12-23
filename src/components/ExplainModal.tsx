@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { Loader2, Sparkles, X, AlertCircle } from 'lucide-react';
 import { DeepExplanation, QuizQuestion } from '../types/game';
 
@@ -19,16 +18,6 @@ export function ExplainModal({
   onRetry,
   onClose,
 }: ExplainModalProps) {
-  const [slowWait, setSlowWait] = useState(false);
-
-  useEffect(() => {
-    if (!loading) {
-      setSlowWait(false);
-      return;
-    }
-    const id = window.setTimeout(() => setSlowWait(true), 2500);
-    return () => window.clearTimeout(id);
-  }, [loading]);
   return (
     <div
       role="dialog"
@@ -67,9 +56,7 @@ export function ExplainModal({
             <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
               <Loader2 className="w-7 h-7 text-[#c48715] animate-spin" />
               <p className="text-sm font-medium text-[#1e1b17]">
-                {slowWait
-                  ? 'Loading resources, please wait — your internet is slow'
-                  : 'Thinking through every step...'}
+                Thinking through every step...
               </p>
               <p className="text-xs text-[#6a6152] max-w-sm">
                 Breaking down the correct reasoning and why the closest distractor misses the mark.

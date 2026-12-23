@@ -85,7 +85,6 @@ interface TitleScreenProps {
   onOpenStudio: () => void;
   onOpenMenu?: () => void;
   resourcesLoading?: boolean;
-  resourcesSlow?: boolean;
   resourcesError?: boolean;
   onRetryResources?: () => void;
 }
@@ -121,29 +120,13 @@ export function TitleScreen({
   onOpenStudio,
   onOpenMenu,
   resourcesLoading = false,
-  resourcesSlow = false,
   resourcesError = false,
   onRetryResources,
 }: TitleScreenProps) {
   const dustCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdropImgRef = useRef<HTMLImageElement | null>(null);
-  const [backdropLoading, setBackdropLoading] = useState(true);
-  const [backdropSlow, setBackdropSlow] = useState(false);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
-
-  useEffect(() => {
-    const imgEl = backdropImgRef.current;
-    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
-      setBackdropLoading(false);
-      setBackdropSlow(false);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setBackdropSlow(true);
-    }, 2200);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   // Subtle floating golden dust motes on Title Screen
   useEffect(() => {
@@ -304,33 +287,11 @@ export function TitleScreen({
           src={GAME_ART.arena}
           alt="Sunlit ancient viaduct ruins overlooking misty valleys"
           referrerPolicy="no-referrer"
-          onLoad={() => {
-            setBackdropLoading(false);
-            setBackdropSlow(false);
-          }}
-          onError={() => {
-            setBackdropLoading(false);
-            setBackdropSlow(false);
-          }}
           className="w-full h-full object-cover animate-ken-burns"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#0b0f16]/90 via-[#0d121a]/64 to-[#0b0f16]/82" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0a0d12]/94 via-transparent to-[#0a0d12]/55" />
       </div>
-
-      {/* Transient Slow-Network Resource Loading Notice (hidden automatically once loaded) */}
-      {((resourcesLoading && resourcesSlow) || (backdropLoading && backdropSlow)) && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="relative z-40 w-full bg-[#2b1f0c]/95 border-b border-[#f0b949]/55 px-4 py-2 text-center"
-        >
-          <div className="inline-flex items-center justify-center gap-2 text-xs font-medium text-[#ffe59e]">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#f0b949] shrink-0" />
-            <span>Loading resources, please wait — your internet is slow</span>
-          </div>
-        </div>
-      )}
 
       {/* Drifting Gold Motes */}
       <canvas
@@ -412,7 +373,7 @@ export function TitleScreen({
             </>
           ) : resourcesError ? (
             <div className="flex items-center justify-between gap-3 rounded-xl bg-[#271516]/90 border border-[#e0584f]/50 px-3.5 py-2 text-xs text-[#ffd8d6]">
-              <span>Could not load chapters — your internet may be slow or offline</span>
+              <span>Could not load chapters. Please try again.</span>
               {onRetryResources && (
                 <button
                   type="button"
@@ -427,11 +388,7 @@ export function TitleScreen({
           ) : (
             <div className="flex items-center gap-2 rounded-xl bg-[#111620]/85 border border-white/12 px-3.5 py-2 text-xs text-[#f3efe6]/85">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[#f0b949] shrink-0" />
-              <span>
-                {resourcesSlow
-                  ? 'Loading resources, please wait — your internet is slow'
-                  : 'Loading resources, please wait...'}
-              </span>
+              <span>Loading chapters...</span>
             </div>
           )}
         </div>

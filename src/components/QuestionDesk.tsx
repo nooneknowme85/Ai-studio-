@@ -35,13 +35,6 @@ interface CustomZoomPayload {
   imageAlt?: string;
 }
 
-function isBrowserSlowConnection(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  if (!navigator.onLine) return true;
-  const conn = (navigator as Navigator & { connection?: { effectiveType?: string } }).connection;
-  return conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g';
-}
-
 function isSafeEmbedUrl(url?: string): boolean {
   if (!url) return false;
   try {
@@ -113,13 +106,11 @@ export function QuestionDesk({
   const [imgStatus, setImgStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>(() =>
     hasRemoteQuestionImg ? 'loading' : 'idle'
   );
-  const [imgSlow, setImgSlow] = useState(false);
   const [imgRetryNonce, setImgRetryNonce] = useState(0);
 
   const [solutionImgStatus, setSolutionImgStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>(
     'idle'
   );
-  const [solutionImgSlow, setSolutionImgSlow] = useState(false);
   const [solutionRetryNonce, setSolutionRetryNonce] = useState(0);
 
   const [showVideo, setShowVideo] = useState(false);
@@ -139,50 +130,32 @@ export function QuestionDesk({
   useEffect(() => {
     if (!hasRemoteQuestionImg) {
       setImgStatus('idle');
-      setImgSlow(false);
       return;
     }
 
     const imgEl = questionImgRef.current;
     if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
       setImgStatus('loaded');
-      setImgSlow(false);
       return;
     }
 
     setImgStatus('loading');
-    setImgSlow(isBrowserSlowConnection());
-
-    const slowTimer = window.setTimeout(() => {
-      setImgSlow(true);
-    }, 2200);
-
-    return () => window.clearTimeout(slowTimer);
   }, [question.id, question.imageUrl, hasRemoteQuestionImg, imgRetryNonce]);
 
-  // Track worked-solution image loading & slow-internet status once answer is resolved
+  // Track worked-solution image loading once answer is resolved
   useEffect(() => {
     if (phase !== 'resolved' || !question.explanationImageUrl) {
       setSolutionImgStatus('idle');
-      setSolutionImgSlow(false);
       return;
     }
 
     const solEl = solutionImgRef.current;
     if (solEl && solEl.complete && solEl.naturalWidth > 0) {
       setSolutionImgStatus('loaded');
-      setSolutionImgSlow(false);
       return;
     }
 
     setSolutionImgStatus('loading');
-    setSolutionImgSlow(isBrowserSlowConnection());
-
-    const slowTimer = window.setTimeout(() => {
-      setSolutionImgSlow(true);
-    }, 2200);
-
-    return () => window.clearTimeout(slowTimer);
   }, [phase, question.id, question.explanationImageUrl, solutionRetryNonce]);
 
   useEffect(() => {
@@ -346,11 +319,9 @@ export function QuestionDesk({
                   referrerPolicy="no-referrer"
                   onLoad={() => {
                     setImgStatus('loaded');
-                    setImgSlow(false);
                   }}
                   onError={() => {
                     setImgStatus('error');
-                    setImgSlow(false);
                   }}
                   className={`w-full object-contain mix-blend-multiply contrast-[1.03] transition-opacity duration-200 ${
                     isFullImageCard ? 'h-auto max-h-[460px]' : 'h-full'
@@ -364,12 +335,7 @@ export function QuestionDesk({
                     className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#efe8da]/92 text-[#3a3123] p-4"
                   >
                     <Loader2 className="w-6 h-6 text-[#b87b12] animate-spin" />
-                    <span className="text-xs font-semibold">Image is loading...</span>
-                    {imgSlow && (
-                      <span className="text-[11px] font-medium text-[#8a5508] text-center max-w-[260px]">
-                        Loading resources, please wait — your internet is slow
-                      </span>
-                    )}
+                    <span className="text-xs font-semibold">Loading image...</span>
                   </div>
                 )}
 
@@ -395,13 +361,12 @@ export function QuestionDesk({
               <div className="w-full min-h-[200px] flex flex-col items-center justify-center gap-2.5 text-[#5b5346] p-4 bg-[#efe8da]/75">
                 <BookOpen className="w-7 h-7 opacity-60" />
                 <span className="text-xs font-medium text-center">
-                  Question image could not be loaded (check your internet connection)
+                  Question image could not be loaded.
                 </span>
                 <button
                   type="button"
                   onClick={() => {
                     setImgStatus('loading');
-                    setImgSlow(isBrowserSlowConnection());
                     setImgRetryNonce((n) => n + 1);
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1e1b17] text-[#f5f0e6] text-xs font-semibold hover:bg-[#332d25] transition-colors"
@@ -748,11 +713,9 @@ export function QuestionDesk({
                       referrerPolicy="no-referrer"
                       onLoad={() => {
                         setSolutionImgStatus('loaded');
-                        setSolutionImgSlow(false);
                       }}
                       onError={() => {
                         setSolutionImgStatus('error');
-                        setSolutionImgSlow(false);
                       }}
                       className={`w-full h-auto max-h-[240px] object-contain mix-blend-multiply contrast-[1.03] transition-opacity duration-200 ${
                         solutionImgStatus === 'loaded' ? 'opacity-100' : 'opacity-0'
@@ -765,12 +728,7 @@ export function QuestionDesk({
                         className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[#efe8da]/92 text-[#3a3123] p-3"
                       >
                         <Loader2 className="w-5 h-5 text-[#b87b12] animate-spin" />
-                        <span className="text-xs font-semibold">Solution image is loading...</span>
-                        {solutionImgSlow && (
-                          <span className="text-[11px] font-medium text-[#8a5508] text-center">
-                            Loading resources, please wait — your internet is slow
-                          </span>
-                        )}
+                        <span className="text-xs font-semibold">Loading solution image...</span>
                       </div>
                     )}
                     {solutionImgStatus === 'loaded' && (
@@ -787,7 +745,6 @@ export function QuestionDesk({
                       type="button"
                       onClick={() => {
                         setSolutionImgStatus('loading');
-                        setSolutionImgSlow(isBrowserSlowConnection());
                         setSolutionRetryNonce((n) => n + 1);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1e1b17] text-[#f5f0e6] text-[11px] font-semibold hover:bg-[#332d25] transition-colors"

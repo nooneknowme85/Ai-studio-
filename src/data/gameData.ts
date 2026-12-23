@@ -1,19 +1,32 @@
 import { BossConfig, QuizPack } from '../types/game';
+import arenaImg from '../assets/images/arena_sunlit_ruins_1797691854681.jpg';
+import heroImg from '../assets/images/hero_arcane_knight_1797691858111.jpg';
+import cinderWyrmImg from '../assets/images/boss_cinder_wyrm_1797691857857.jpg';
+import ironColossusImg from '../assets/images/boss_iron_colossus_1797691857709.jpg';
+import astralOracleImg from '../assets/images/boss_astral_oracle_1797691859708.jpg';
+import vaultChamberImg from '../assets/images/vault_relic_chamber_1797695427172.jpg';
+import defuseWorkbenchImg from '../assets/images/defuse_arcane_workbench_1797696836756.jpg';
+import forgeSanctuaryImg from '../assets/images/forge_arcane_sanctuary_1797698724834.jpg';
+import snakesTempleImg from '../assets/images/snakes_temple_courtyard_1797701939570.jpg';
+import brewApothecaryImg from '../assets/images/brew_apothecary_lab_1797751840475.jpg';
+import sliceFruitDojoImg from '../assets/images/slice_fruit_dojo_1797752250603.jpg';
+import dashRelicRailsImg from '../assets/images/dash_relic_rails_1797757854332.jpg';
+import siegeCitadelWallImg from '../assets/images/siege_citadel_wall_1797757853247.jpg';
 
 export const GAME_ART = {
-  arena: '/src/assets/images/arena_sunlit_ruins_1797691854681.jpg',
-  hero: '/src/assets/images/hero_arcane_knight_1797691858111.jpg',
-  cinderWyrm: '/src/assets/images/boss_cinder_wyrm_1797691857857.jpg',
-  ironColossus: '/src/assets/images/boss_iron_colossus_1797691857709.jpg',
-  astralOracle: '/src/assets/images/boss_astral_oracle_1797691859708.jpg',
-  vaultChamber: '/src/assets/images/vault_relic_chamber_1797695427172.jpg',
-  defuseWorkbench: '/src/assets/images/defuse_arcane_workbench_1797696836756.jpg',
-  forgeSanctuary: '/src/assets/images/forge_arcane_sanctuary_1797698724834.jpg',
-  snakesTemple: '/src/assets/images/snakes_temple_courtyard_1797701939570.jpg',
-  brewApothecary: '/src/assets/images/brew_apothecary_lab_1797751840475.jpg',
-  sliceFruitDojo: '/src/assets/images/slice_fruit_dojo_1797752250603.jpg',
-  dashRelicRails: '/src/assets/images/dash_relic_rails_1797757854332.jpg',
-  siegeCitadelWall: '/src/assets/images/siege_citadel_wall_1797757853247.jpg',
+  arena: arenaImg,
+  hero: heroImg,
+  cinderWyrm: cinderWyrmImg,
+  ironColossus: ironColossusImg,
+  astralOracle: astralOracleImg,
+  vaultChamber: vaultChamberImg,
+  defuseWorkbench: defuseWorkbenchImg,
+  forgeSanctuary: forgeSanctuaryImg,
+  snakesTemple: snakesTempleImg,
+  brewApothecary: brewApothecaryImg,
+  sliceFruitDojo: sliceFruitDojoImg,
+  dashRelicRails: dashRelicRailsImg,
+  siegeCitadelWall: siegeCitadelWallImg,
 };
 
 export const HERO_MAX_HP = 100;
