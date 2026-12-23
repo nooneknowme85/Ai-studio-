@@ -62,8 +62,10 @@ interface TitleScreenProps {
   packs: QuizPack[];
   folders?: QuizFolder[];
   remoteCatalogEntries?: CatalogEntry[];
+  catalogLoading?: boolean;
   catalogLoadingId?: string | null;
   catalogLoadError?: string | null;
+  onRetryCatalog?: () => void;
   selectedPackId: string;
   onSelectPack: (packId: string) => void;
   selectedTopic?: string;
@@ -97,8 +99,10 @@ export function TitleScreen({
   packs,
   folders = [],
   remoteCatalogEntries = [],
+  catalogLoading = false,
   catalogLoadingId = null,
   catalogLoadError = null,
+  onRetryCatalog,
   selectedPackId,
   onSelectPack,
   selectedTopic = 'ALL',
@@ -1179,10 +1183,12 @@ export function TitleScreen({
           packs={packs}
           folders={folders}
           remoteEntries={remoteCatalogEntries}
+          catalogLoading={catalogLoading}
           selectedPackId={selectedPack?.id ?? ''}
           selectedTopic={selectedTopic}
           loadingEntryId={catalogLoadingId}
           loadError={catalogLoadError}
+          onRetryCatalog={onRetryCatalog}
           onSelectPackAndTopic={(packId, topic) => {
             if (onSelectPackAndTopic) {
               onSelectPackAndTopic(packId, topic);

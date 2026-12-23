@@ -70,6 +70,9 @@ const SAMPLE_SITE_CHAPTERS = [
   },
 ];
 
+const DEFAULT_QUIZZY_CATALOG_URL = 'https://quizzy.linkpc.net/catalog.json';
+const DEFAULT_QUIZZY_RETURN_URL = 'https://quizzy.linkpc.net/';
+
 const PRELOAD_IMAGE_URLS = Object.values(GAME_ART);
 const PRELOAD_DATA_URLS = SAMPLE_SITE_CHAPTERS.map((sample) => sample.url);
 
@@ -158,12 +161,14 @@ export default function App() {
   const [usingIndexedDb, setUsingIndexedDb] = useState(true);
   const [preloadedPacks, setPreloadedPacks] = useState<QuizPack[]>([]);
   const [remoteCatalogEntries, setRemoteCatalogEntries] = useState<CatalogEntry[]>([]);
+  const [catalogFetching, setCatalogFetching] = useState<boolean>(true);
+  const [catalogRetryNonce, setCatalogRetryNonce] = useState<number>(0);
   const [catalogLoadingId, setCatalogLoadingId] = useState<string | null>(null);
   const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
-  const [returnUrl] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
+  const [returnUrl] = useState<string>(() => {
+    if (typeof window === 'undefined') return DEFAULT_QUIZZY_RETURN_URL;
     const params = new URLSearchParams(window.location.search);
-    return sanitizeExternalUrl(params.get('returnUrl'));
+    return sanitizeExternalUrl(params.get('returnUrl')) || DEFAULT_QUIZZY_RETURN_URL;
   });
   const [samplesLoading, setSamplesLoading] = useState(true);
   const [samplesError, setSamplesError] = useState(false);
@@ -192,7 +197,57 @@ export default function App() {
     [preloadedPacks, customPacks]
   );
 
-  // Preload the two real sample site JSON chapters.
+  // Always load Quizzy's live catalog manifest (or ?catalogUrl= override).
+  useEffect(() => {
+    let cancelled = false;
+    setCatalogFetching(true);
+    setCatalogLoadError(null);
+
+    async function loadCatalogManifest() {
+      const params =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const catalogUrlParam =
+        sanitizeExternalUrl(params?.get('catalogUrl')) || DEFAULT_QUIZZY_CATALOG_URL;
+
+      try {
+        const catRes = await fetch(catalogUrlParam);
+        if (!catRes.ok) {
+          if (!cancelled) {
+            setCatalogLoadError(`Could not load Quizzy catalog (HTTP ${catRes.status}).`);
+          }
+          return;
+        }
+        const catText = await catRes.text();
+        const parsedCat = parseCatalogManifest(catText);
+        if (cancelled) return;
+        if (parsedCat.entries.length > 0) {
+          setRemoteCatalogEntries(parsedCat.entries);
+          setCatalogLoadError(null);
+        } else {
+          setCatalogLoadError(parsedCat.error || 'Quizzy catalog returned no entries.');
+        }
+      } catch {
+        if (!cancelled) {
+          setCatalogLoadError('Could not reach Quizzy catalog. Please check your connection and try again.');
+        }
+      } finally {
+        if (!cancelled) {
+          setCatalogFetching(false);
+        }
+      }
+    }
+
+    void loadCatalogManifest();
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogRetryNonce]);
+
+  const handleRetryCatalog = useCallback(() => {
+    setCatalogRetryNonce((n) => n + 1);
+  }, []);
+
+  // Preload the two real sample site JSON chapters and optional ?packUrl= link.
   useEffect(() => {
     let cancelled = false;
     setSamplesLoading(true);
@@ -202,29 +257,9 @@ export default function App() {
       const params =
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const packUrlParam = sanitizeExternalUrl(params?.get('packUrl'));
-      const catalogUrlParam = sanitizeExternalUrl(params?.get('catalogUrl'));
 
       const remoteLoaded: QuizPack[] = [];
       let hadRemotePackError = false;
-
-      if (catalogUrlParam) {
-        try {
-          const catRes = await fetch(catalogUrlParam);
-          if (catRes.ok) {
-            const catText = await catRes.text();
-            const parsedCat = parseCatalogManifest(catText);
-            if (!cancelled && parsedCat.entries.length > 0) {
-              setRemoteCatalogEntries(parsedCat.entries);
-            } else if (!cancelled && parsedCat.error) {
-              setCatalogLoadError(parsedCat.error);
-            }
-          }
-        } catch {
-          if (!cancelled) {
-            setCatalogLoadError('Could not fetch Quizzy catalog manifest.');
-          }
-        }
-      }
 
       if (packUrlParam) {
         try {
@@ -2230,8 +2265,10 @@ export default function App() {
             packs={allPacks}
             folders={folders}
             remoteCatalogEntries={remoteCatalogEntries}
+            catalogLoading={catalogFetching}
             catalogLoadingId={catalogLoadingId}
             catalogLoadError={catalogLoadError}
+            onRetryCatalog={handleRetryCatalog}
             selectedPackId={selectedPackId}
             onSelectPack={handleSelectPack}
             selectedTopic={selectedTopic}
@@ -2609,10 +2646,12 @@ export default function App() {
           packs={allPacks}
           folders={folders}
           remoteEntries={remoteCatalogEntries}
+          catalogLoading={catalogFetching}
           selectedPackId={activePack?.id ?? ''}
           selectedTopic={selectedTopic}
           loadingEntryId={catalogLoadingId}
           loadError={catalogLoadError}
+          onRetryCatalog={handleRetryCatalog}
           onSelectPackAndTopic={(packId, topic) => {
             handleSelectPackAndTopic(packId, topic);
             setActiveView('games');

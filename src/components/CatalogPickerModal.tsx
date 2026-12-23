@@ -8,6 +8,7 @@ import {
   Layers,
   Loader2,
   Play,
+  RefreshCw,
   Search,
   Tag,
   Upload,
@@ -27,10 +28,12 @@ interface CatalogPickerModalProps {
   packs: QuizPack[];
   folders?: QuizFolder[];
   remoteEntries?: CatalogEntry[];
+  catalogLoading?: boolean;
   selectedPackId: string;
   selectedTopic: string;
   loadingEntryId?: string | null;
   loadError?: string | null;
+  onRetryCatalog?: () => void;
   onSelectPackAndTopic: (packId: string, topic: string) => void;
   onLoadRemoteEntry?: (entry: CatalogEntry) => Promise<QuizPack | null>;
   onOpenImport: () => void;
@@ -41,10 +44,12 @@ export function CatalogPickerModal({
   packs,
   folders = [],
   remoteEntries = [],
+  catalogLoading = false,
   selectedPackId,
   selectedTopic,
   loadingEntryId = null,
   loadError = null,
+  onRetryCatalog,
   onSelectPackAndTopic,
   onLoadRemoteEntry,
   onOpenImport,
@@ -466,34 +471,81 @@ export function CatalogPickerModal({
 
         {/* Scrollable Single-View Drill-Down Body */}
         <div className="flex-1 overflow-y-auto dark-scroll px-3.5 sm:px-5 py-3.5 space-y-2">
-          {shownError && (
-            <div className="mb-2 rounded-xl border border-[#e0584f]/50 bg-[#2a1416]/90 px-3.5 py-2.5 text-xs text-[#ffd7d5]">
-              {shownError}
+          {catalogLoading && (step === 'books' || filteredBooks.length === 0) && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-2 rounded-xl border border-[#d99b26]/35 bg-[#1b160d] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-[#ffe59e]"
+            >
+              <Loader2 className="w-4 h-4 animate-spin text-[#f0b949] shrink-0" />
+              <span>Loading Quizzy catalog books...</span>
+            </div>
+          )}
+
+          {shownError && !catalogLoading && (
+            <div className="mb-2 rounded-xl border border-[#e0584f]/50 bg-[#2a1416]/90 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-[#ffd7d5]">
+              <span className="leading-snug">{shownError}</span>
+              {onRetryCatalog && loadError && !localError && (
+                <button
+                  type="button"
+                  onClick={onRetryCatalog}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg bg-[#d99b26] text-[#1a1308] font-semibold hover:bg-[#f0b949] transition-colors shrink-0 whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
             </div>
           )}
 
           {/* STEP 1: BOOKS */}
           {step === 'books' &&
             (filteredBooks.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/15 py-12 px-4 text-center space-y-3">
-                <BookOpen className="w-7 h-7 text-[#e8e1d2]/35 mx-auto" />
-                <div className="space-y-1">
-                  <p className="text-sm font-medium text-[#f3efe6]">No matching books found</p>
-                  <p className="text-xs text-[#e8e1d2]/60">
-                    Try clearing your search, switching to All subjects, or importing a JSON pack.
-                  </p>
+              catalogLoading ? (
+                <div className="rounded-xl border border-white/10 bg-[#111620] py-14 px-4 text-center space-y-3">
+                  <Loader2 className="w-7 h-7 text-[#f0b949] animate-spin mx-auto" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-[#f3efe6]">
+                      Loading Quizzy catalog...
+                    </p>
+                    <p className="text-xs text-[#e8e1d2]/60">
+                      Fetching all available books, chapters, and exercises.
+                    </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSubjectFilter('ALL');
-                  }}
-                  className="px-3.5 py-2 min-h-[38px] rounded-xl bg-white/10 text-xs font-medium text-[#f3efe6] hover:bg-white/16 transition-colors"
-                >
-                  Reset filters
-                </button>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-white/15 py-12 px-4 text-center space-y-3">
+                  <BookOpen className="w-7 h-7 text-[#e8e1d2]/35 mx-auto" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-[#f3efe6]">No matching books found</p>
+                    <p className="text-xs text-[#e8e1d2]/60">
+                      Try clearing your search, switching to All subjects, or importing a JSON pack.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSubjectFilter('ALL');
+                      }}
+                      className="px-3.5 py-2 min-h-[38px] rounded-xl bg-white/10 text-xs font-medium text-[#f3efe6] hover:bg-white/16 transition-colors"
+                    >
+                      Reset filters
+                    </button>
+                    {onRetryCatalog && (
+                      <button
+                        type="button"
+                        onClick={onRetryCatalog}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-[#d99b26] text-[#1a1308] text-xs font-semibold hover:bg-[#f0b949] transition-colors"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Retry catalog</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
             ) : (
               <div className="space-y-2">
                 {filteredBooks.map((book) => {
