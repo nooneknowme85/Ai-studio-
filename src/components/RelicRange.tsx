@@ -3,6 +3,11 @@ import { Heart, Pause, Volume2, VolumeX } from 'lucide-react';
 import { AnswerKey } from '../types/game';
 import { GAME_ART } from '../data/gameData';
 import { soundEngine } from '../lib/audio';
+import {
+  computeVerticalAimDir,
+  isVerticalRangeLayout,
+  traceVerticalBallPopPath,
+} from '../lib/relicRangeLayout';
 
 interface RelicRangeProps {
   level?: number;
@@ -47,6 +52,8 @@ interface Projectile {
   trail: Array<{ x: number; y: number }>;
   targetKey?: AnswerKey;
   source: 'drag' | 'auto';
+  vertical?: boolean;
+  bounced?: boolean;
 }
 
 interface DebrisParticle {
@@ -183,6 +190,9 @@ export function RelicRange({
     dragging: false,
     pullX: 0,
     pullY: 0,
+    verticalAimDirX: 0,
+    verticalAimDirY: -1,
+    verticalPullDist: 0,
     hoveredKey: null as AnswerKey | null,
     lockOnKey: null as AnswerKey | null,
     targetDefs: generateTurnTargets(),
@@ -194,6 +204,8 @@ export function RelicRange({
       vy: 0,
       trail: [],
       source: 'drag',
+      vertical: false,
+      bounced: false,
     } as Projectile,
     particles: [] as DebrisParticle[],
     floats: [] as CanvasFloat[],
@@ -232,8 +244,90 @@ export function RelicRange({
   }, [turnNumber, phase]);
 
   const getGeometry = (w: number, h: number, time: number, cleared: number) => {
+    const isVertical = isVerticalRangeLayout(w, h);
     const isCompact = w < 520 || h < 380;
     const isShortMobile = h < 300;
+    const lv = levelRef.current;
+    const windAx =
+      lv >= 6
+        ? (turnNumberRef.current % 2 === 0 ? 1 : -1) * Math.min(240, 48 + lv * 11)
+        : 0;
+
+    if (isVertical) {
+      const leftWall = 8;
+      const rightWall = Math.max(leftWall + 120, w - 8);
+      const groundY = h - 26;
+      const anchorX = w * 0.5;
+      const anchorY = Math.max(groundY - (isShortMobile ? 34 : 44), h * 0.72);
+      const orbR = Math.max(10, Math.min(15, Math.min(w, h) * 0.044));
+      const baseTargetR = Math.max(19, Math.min(27, (w - 36) / 14.5));
+      const launchSpeed = Math.max(540, Math.min(920, h * 2.55));
+      const maxPull = Math.min(54, Math.max(26, groundY - anchorY + 14));
+      const bobAmp =
+        lv >= 3
+          ? isShortMobile
+            ? 5 + Math.min(10, lv * 0.6)
+            : 8 + Math.min(16, lv * 0.85)
+          : cleared >= 4
+            ? 5
+            : 2.5;
+      const bobSpeed = 1.15 + cleared * 0.08 + Math.min(2.2, Math.max(0, lv - 1) * 0.14);
+
+      const topSafeY = Math.max(isShortMobile ? 60 : 66, baseTargetR + 40);
+      const botSafeY = Math.max(topSafeY + 26, Math.min(anchorY - baseTargetR - 54, h * 0.56));
+      const laneXs = [0.15, 0.385, 0.615, 0.85];
+      const staggerYs = turnNumberRef.current % 2 === 0 ? [0.33, 0.44, 0.32, 0.45] : [0.44, 0.32, 0.45, 0.33];
+
+      const targets = simRef.current.targetDefs.map((def, idx) => {
+        const r = Math.min(29, Math.max(18, baseTargetR * (0.94 + (def.sizeScale - 1) * 0.45)));
+        const rawX = w * (laneXs[idx] + (def.rx - 0.66) * 0.08);
+        const x = Math.min(rightWall - r - 8, Math.max(leftWall + r + 8, rawX));
+        const baseY = h * staggerYs[idx] + (def.ry - 0.47) * 26;
+        const rawY = baseY + Math.sin(time * bobSpeed + def.phaseOffset) * bobAmp;
+        const y = Math.min(botSafeY, Math.max(topSafeY, rawY));
+        return { ...def, x, y, r };
+      });
+
+      // Gentle horizontal separation pass so top rune orbs never overlap
+      for (let pass = 0; pass < 3; pass++) {
+        for (let i = 0; i < targets.length; i++) {
+          for (let j = i + 1; j < targets.length; j++) {
+            const a = targets[i];
+            const b = targets[j];
+            const minDist = a.r + b.r + 10;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 0.1 && dist < minDist) {
+              const push = (minDist - dist) * 0.5;
+              const nx = dx / dist;
+              a.x = Math.min(rightWall - a.r - 8, Math.max(leftWall + a.r + 8, a.x - nx * push));
+              b.x = Math.min(rightWall - b.r - 8, Math.max(leftWall + b.r + 8, b.x + nx * push));
+            }
+          }
+        }
+      }
+
+      return {
+        isVertical: true,
+        isCompact: true,
+        leftWall,
+        rightWall,
+        topBound: isShortMobile ? 42 : 46,
+        anchorX,
+        anchorY,
+        groundY,
+        maxPull,
+        gravity: 0,
+        windAx: windAx * 0.55,
+        launchScale: launchSpeed / maxPull,
+        launchSpeed,
+        orbR,
+        baseTargetR,
+        targets,
+      };
+    }
+
     const anchorX = Math.max(isCompact ? 54 : 84, w * (isCompact ? 0.15 : 0.165));
     const groundY = Math.min(h - (isShortMobile ? 28 : isCompact ? 34 : 42), h * (isCompact ? 0.85 : 0.84));
     const anchorY = Math.min(groundY - (isShortMobile ? 36 : isCompact ? 46 : 62), Math.max(isShortMobile ? 94 : 122, h * 0.63));
@@ -249,7 +343,6 @@ export function RelicRange({
       : isCompact
         ? Math.max(20, Math.min(26, Math.min(w, h) * 0.068))
         : Math.max(24, Math.min(34, Math.min(w, h) * 0.056));
-    const lv = levelRef.current;
     const bobAmp =
       lv >= 3
         ? isShortMobile
@@ -267,10 +360,6 @@ export function RelicRange({
             ? 5
             : 2.5;
     const bobSpeed = 1.15 + cleared * 0.08 + Math.min(2.2, Math.max(0, lv - 1) * 0.14);
-    const windAx =
-      lv >= 6
-        ? (turnNumberRef.current % 2 === 0 ? 1 : -1) * Math.min(240, 48 + lv * 11)
-        : 0;
 
     const topSafeY = Math.max(isShortMobile ? 42 : isCompact ? 64 : 74, baseTargetR + (isShortMobile ? 22 : 48));
     const botSafeY = Math.max(topSafeY + 28, groundY - baseTargetR - (isShortMobile ? 10 : 14));
@@ -306,7 +395,24 @@ export function RelicRange({
       }
     }
 
-    return { anchorX, anchorY, groundY, maxPull, gravity, windAx, launchScale, orbR, baseTargetR, isCompact, targets };
+    return {
+      isVertical: false,
+      isCompact,
+      leftWall: 0,
+      rightWall: w,
+      topBound: 0,
+      anchorX,
+      anchorY,
+      groundY,
+      maxPull,
+      gravity,
+      windAx,
+      launchScale,
+      launchSpeed: 760,
+      orbR,
+      baseTargetR,
+      targets,
+    };
   };
 
   const getShieldBlockers = (
@@ -404,6 +510,45 @@ export function RelicRange({
     }
   };
 
+  const predictVerticalHit = (
+    geom: ReturnType<typeof getGeometry>,
+    vx: number,
+    vy: number
+  ): AnswerKey | null => {
+    const pts = traceVerticalBallPopPath(
+      {
+        width: simRef.current.width,
+        height: simRef.current.height,
+        leftWall: geom.leftWall,
+        rightWall: geom.rightWall,
+        topBound: geom.topBound,
+        groundY: geom.groundY,
+        anchorX: geom.anchorX,
+        anchorY: geom.anchorY,
+        orbR: geom.orbR,
+      },
+      geom.anchorX,
+      geom.anchorY,
+      vx,
+      vy,
+      geom.windAx,
+      0.016,
+      64
+    );
+    const pad = geom.orbR + 10;
+    for (const pt of pts) {
+      for (const target of geom.targets) {
+        const dx = pt.x - target.x;
+        const dy = pt.y - target.y;
+        const hr = target.r + pad;
+        if (dx * dx + dy * dy <= hr * hr) {
+          return target.key;
+        }
+      }
+    }
+    return null;
+  };
+
   const fireAutoShotAt = (key: AnswerKey, fromCanvas: boolean) => {
     const sim = simRef.current;
     const geom = getGeometry(sim.width, sim.height, sim.time, clearedCountRef.current);
@@ -412,9 +557,19 @@ export function RelicRange({
 
     const dx = target.x - geom.anchorX;
     const dy = target.y - geom.anchorY;
-    const flightTime = Math.max(0.44, Math.min(0.7, 0.34 + (dx / Math.max(260, sim.width)) * 0.42));
-    const vx = (dx - 0.5 * geom.windAx * flightTime * flightTime) / flightTime;
-    const vy = (dy - 0.5 * geom.gravity * flightTime * flightTime) / flightTime;
+    let vx: number;
+    let vy: number;
+    if (geom.isVertical) {
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const speed = geom.launchSpeed * 1.05;
+      const flightTime = dist / speed;
+      vx = (dx - 0.5 * geom.windAx * flightTime * flightTime) / Math.max(0.08, flightTime);
+      vy = dy / Math.max(0.08, flightTime);
+    } else {
+      const flightTime = Math.max(0.44, Math.min(0.7, 0.34 + (dx / Math.max(260, sim.width)) * 0.42));
+      vx = (dx - 0.5 * geom.windAx * flightTime * flightTime) / flightTime;
+      vy = (dy - 0.5 * geom.gravity * flightTime * flightTime) / flightTime;
+    }
 
     sim.dragging = false;
     sim.lockOnKey = null;
@@ -427,11 +582,19 @@ export function RelicRange({
       trail: [],
       targetKey: key,
       source: fromCanvas ? 'drag' : 'auto',
+      vertical: geom.isVertical,
+      bounced: false,
     };
     soundEngine.playLaunch();
   };
 
-  const triggerImpactVisual = (key: AnswerKey, isCorrect: boolean, tx: number, ty: number) => {
+  const triggerImpactVisual = (
+    key: AnswerKey,
+    isCorrect: boolean,
+    tx: number,
+    ty: number,
+    wasBankShot = false
+  ) => {
     const sim = simRef.current;
     const palette = KEY_PALETTE[key];
     sim.hitstop = isCorrect ? 0.05 : 0.04;
@@ -446,10 +609,16 @@ export function RelicRange({
       spawnBurst(tx, ty, 20, palette.color, 'shard', 290);
       spawnBurst(tx, ty, 26, '#fff0ba', 'spark', 320);
       sim.floats.push({
-        x: tx,
-        y: ty - 28,
-        vy: -56,
-        text: streakRef.current >= 2 ? `HIT! ×${streakRef.current + 1}` : 'BULLSEYE!',
+        x: Math.min(sim.width - 74, Math.max(74, tx)),
+        y: Math.max(54, ty - 24),
+        vy: -52,
+        text: wasBankShot
+          ? streakRef.current >= 2
+            ? `BANK POP! ×${streakRef.current + 1}`
+            : 'BANK POP!'
+          : streakRef.current >= 2
+            ? `POP! ×${streakRef.current + 1}`
+            : 'BULLSEYE!',
         color: '#ffe08a',
         life: 0,
         maxLife: 1.05,
@@ -460,9 +629,9 @@ export function RelicRange({
       spawnBurst(tx, ty, 14, '#e0534d', 'shard', 210);
       spawnBurst(tx, ty, 14, '#ffd0cc', 'spark', 190);
       sim.floats.push({
-        x: tx,
-        y: ty - 28,
-        vy: -44,
+        x: Math.min(sim.width - 74, Math.max(74, tx)),
+        y: Math.max(54, ty - 24),
+        vy: -42,
         text: 'WRONG −1 LIFE',
         color: '#ff9691',
         life: 0,
@@ -566,6 +735,26 @@ export function RelicRange({
           p.vy += geom.gravity * rawDt;
           p.x += p.vx * rawDt;
           p.y += p.vy * rawDt;
+
+          // Classic ball-pop side-wall ricochet bounces in vertical phone mode!
+          if (geom.isVertical && p.vertical) {
+            const minX = geom.leftWall + geom.orbR;
+            const maxX = geom.rightWall - geom.orbR;
+            if (p.x < minX) {
+              p.x = minX + (minX - p.x);
+              p.vx = Math.abs(p.vx);
+              p.bounced = true;
+              spawnBurst(geom.leftWall + 2, p.y, 8, '#ffe59e', 'spark', 130);
+              soundEngine.playBounce();
+            } else if (p.x > maxX) {
+              p.x = maxX - (p.x - maxX);
+              p.vx = -Math.abs(p.vx);
+              p.bounced = true;
+              spawnBurst(geom.rightWall - 2, p.y, 8, '#ffe59e', 'spark', 130);
+              soundEngine.playBounce();
+            }
+          }
+
           p.trail.push({ x: p.x, y: p.y });
           if (p.trail.length > 22) p.trail.shift();
 
@@ -625,7 +814,7 @@ export function RelicRange({
                 p.active = false;
                 p.trail = [];
                 const isCorrect = target.key === correctKeyRef.current;
-                triggerImpactVisual(target.key, isCorrect, target.x, target.y);
+                triggerImpactVisual(target.key, isCorrect, target.x, target.y, Boolean(p.bounced));
                 if (p.source === 'drag' && phaseRef.current === 'answering') {
                   onHitTargetRef.current(target.key);
                 }
@@ -634,7 +823,21 @@ export function RelicRange({
             }
           }
 
-          if (!hit && p.y >= geom.groundY - geom.orbR) {
+          if (!hit && geom.isVertical && p.y <= geom.topBound) {
+            p.active = false;
+            p.trail = [];
+            spawnBurst(p.x, geom.topBound + 4, 10, '#ffe299', 'dust', 95);
+            soundEngine.playBounce();
+            sim.floats.push({
+              x: Math.min(w - 72, Math.max(72, p.x)),
+              y: geom.topBound + 26,
+              vy: 20,
+              text: 'Shoot again',
+              color: '#f3efe6',
+              life: 0,
+              maxLife: 0.85,
+            });
+          } else if (!hit && p.y >= geom.groundY - geom.orbR) {
             p.active = false;
             p.trail = [];
             spawnBurst(p.x, geom.groundY - 4, 10, '#d9cbb0', 'dust', 95);
@@ -648,7 +851,7 @@ export function RelicRange({
               life: 0,
               maxLife: 0.85,
             });
-          } else if (!hit && (p.x > w + 60 || p.x < -60 || p.y > h + 80)) {
+          } else if (!hit && (p.x > w + 60 || p.x < -60 || p.y > h + 80 || p.y < -80)) {
             p.active = false;
             p.trail = [];
           }
@@ -719,20 +922,60 @@ export function RelicRange({
       ctx.lineTo(w, geom.groundY);
       ctx.stroke();
 
+      // Subtle bankable side stone rails in vertical ball-pop phone mode
+      if (geom.isVertical) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(240, 185, 73, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(geom.leftWall, geom.topBound);
+        ctx.lineTo(geom.leftWall, geom.groundY);
+        ctx.moveTo(geom.rightWall, geom.topBound);
+        ctx.lineTo(geom.rightWall, geom.groundY);
+        ctx.stroke();
+
+        // Top temple arch rail holding the hanging rune medallions
+        ctx.strokeStyle = 'rgba(240, 185, 73, 0.2)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(geom.leftWall, geom.topBound);
+        ctx.lineTo(geom.rightWall, geom.topBound);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Update live trajectory lock-on preview during drag
-      const orbX = sim.dragging ? geom.anchorX + sim.pullX : geom.anchorX;
-      const orbY = sim.dragging ? geom.anchorY + sim.pullY : geom.anchorY;
+      const verticalPouchPull = geom.isVertical
+        ? Math.min(26, Math.max(10, sim.verticalPullDist * 0.42))
+        : 0;
+      const orbX = sim.dragging
+        ? geom.isVertical
+          ? geom.anchorX - sim.verticalAimDirX * verticalPouchPull
+          : geom.anchorX + sim.pullX
+        : geom.anchorX;
+      const orbY = sim.dragging
+        ? geom.isVertical
+          ? Math.min(geom.groundY - geom.orbR, geom.anchorY - sim.verticalAimDirY * verticalPouchPull)
+          : geom.anchorY + sim.pullY
+        : geom.anchorY;
+
       sim.lockOnKey = sim.dragging
-        ? predictArcHit(
-            geom,
-            orbX,
-            orbY,
-            -sim.pullX * geom.launchScale,
-            -sim.pullY * geom.launchScale
-          )
+        ? geom.isVertical
+          ? predictVerticalHit(
+              geom,
+              sim.verticalAimDirX * geom.launchSpeed,
+              sim.verticalAimDirY * geom.launchSpeed
+            )
+          : predictArcHit(
+              geom,
+              orbX,
+              orbY,
+              -sim.pullX * geom.launchScale,
+              -sim.pullY * geom.launchScale
+            )
         : null;
 
-      // Draw Target Pillars & Rune Orbs (with dynamic sizes, widths, and tilts!)
+      // Draw Target Pillars / Hanging Ball-Pop Orbs & Rune Medallions
       for (const target of geom.targets) {
         const isResolved = phaseRef.current === 'resolved';
         const isCorrect = target.key === correctKeyRef.current;
@@ -744,9 +987,25 @@ export function RelicRange({
         const tx = target.x + wobbleAmt;
         const ty = target.y;
 
-        // Angled / tilted carved stone pillar (or floating ruin stone!)
         const pw = target.r * 0.9 * target.pillarWidthScale;
-        if (target.floating) {
+        if (geom.isVertical) {
+          // Delicate golden temple chain suspending each target orb across the top row
+          ctx.save();
+          ctx.strokeStyle = 'rgba(224, 200, 148, 0.34)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(tx, geom.topBound);
+          ctx.lineTo(tx, ty - target.r + 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // Brass anchor stud at top rail
+          ctx.fillStyle = '#d99b26';
+          ctx.beginPath();
+          ctx.arc(tx, geom.topBound, 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (target.floating) {
           // Hovering rune pedestal block under floating targets
           ctx.save();
           ctx.translate(tx, ty + target.r * 0.98);
@@ -941,115 +1200,238 @@ export function RelicRange({
         ctx.restore();
       }
 
-      // Draw Slingshot Pedestal & Wooden Fork with elastic snapback band
-      const backForkX = geom.anchorX - (geom.isCompact ? 8 : 10);
-      const frontForkX = geom.anchorX + (geom.isCompact ? 8 : 10);
+      // Draw Slingshot / Ball-Pop Launcher with elastic snapback band
       const forkTopY = geom.anchorY;
       const forkBaseY = geom.groundY;
       const pouchX = sim.dragging ? orbX : geom.anchorX + sim.bandRecoilX;
       const pouchY = sim.dragging ? orbY : geom.anchorY + sim.bandRecoilY;
 
       ctx.save();
-      ctx.strokeStyle = '#6c4928';
-      ctx.lineWidth = geom.isCompact ? 11 : 14;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(geom.anchorX, forkBaseY);
-      ctx.lineTo(geom.anchorX, forkTopY + 30);
-      ctx.stroke();
+      if (geom.isVertical) {
+        // Wide U-shaped vertical ball-pop slingshot fork centered at bottom
+        const forkSpread = 22;
+        const leftForkX = geom.anchorX - forkSpread;
+        const rightForkX = geom.anchorX + forkSpread;
 
-      ctx.strokeStyle = '#4e331b';
-      ctx.lineWidth = geom.isCompact ? 8 : 10;
-      ctx.beginPath();
-      ctx.moveTo(geom.anchorX, forkTopY + 34);
-      ctx.lineTo(backForkX, forkTopY);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#d9b56c';
-      ctx.lineWidth = geom.isCompact ? 3 : 4;
-      ctx.beginPath();
-      ctx.moveTo(backForkX, forkTopY + 2);
-      ctx.lineTo(pouchX, pouchY);
-      ctx.stroke();
-
-      // Predicted parabolic arc while dragging (accounts for crosswind too!)
-      if (sim.dragging) {
-        const vx = -sim.pullX * geom.launchScale;
-        const vy = -sim.pullY * geom.launchScale;
-        const isLocked = Boolean(sim.lockOnKey);
-        for (let i = 1; i <= 24; i++) {
-          const t = i * 0.038;
-          const px = orbX + vx * t + 0.5 * geom.windAx * t * t;
-          const py = orbY + vy * t + 0.5 * geom.gravity * t * t;
-          if (py > geom.groundY || px > w) break;
-          ctx.fillStyle = isLocked
-            ? `rgba(255, 224, 110, ${Math.max(0.2, 0.98 - i * 0.032).toFixed(3)})`
-            : `rgba(255, 240, 200, ${Math.max(0.14, 0.88 - i * 0.035).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(px, py, Math.max(2, (isLocked ? 4.8 : 4.2) - i * 0.12), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      if (!sim.projectile.active) {
-        // Stitched leather pouch cradling the orb
+        // Predicted ricochet dotted aim line (with bank bounces off walls!)
         if (sim.dragging) {
-          const pullAngle = Math.atan2(orbY - forkTopY, orbX - geom.anchorX);
-          ctx.save();
-          ctx.translate(orbX, orbY);
-          ctx.rotate(pullAngle);
-          ctx.fillStyle = '#4e2f16';
-          ctx.strokeStyle = '#c49450';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.ellipse(-geom.orbR * 0.35, 0, geom.orbR * 0.58, geom.orbR * 1.12, 0, -Math.PI * 0.65, Math.PI * 0.65);
-          ctx.fill();
-          ctx.stroke();
-          ctx.restore();
+          const isLocked = Boolean(sim.lockOnKey);
+          const pts = traceVerticalBallPopPath(
+            {
+              width: w,
+              height: h,
+              leftWall: geom.leftWall,
+              rightWall: geom.rightWall,
+              topBound: geom.topBound,
+              groundY: geom.groundY,
+              anchorX: geom.anchorX,
+              anchorY: geom.anchorY,
+              orbR: geom.orbR,
+            },
+            geom.anchorX,
+            geom.anchorY,
+            sim.verticalAimDirX * geom.launchSpeed,
+            sim.verticalAimDirY * geom.launchSpeed,
+            geom.windAx,
+            0.022,
+            34
+          );
+          const lockedTarget = sim.lockOnKey
+            ? geom.targets.find((t) => t.key === sim.lockOnKey) || null
+            : null;
+          for (let i = 0; i < pts.length; i++) {
+            const pt = pts[i];
+            if (lockedTarget) {
+              const hitR = lockedTarget.r + geom.orbR + 10;
+              const dx = pt.x - lockedTarget.x;
+              const dy = pt.y - lockedTarget.y;
+              if (dx * dx + dy * dy <= hitR * hitR) break;
+            }
+            const fade = Math.max(0.18, 0.95 - (i / pts.length) * 0.68);
+            ctx.fillStyle = isLocked
+              ? `rgba(255, 224, 110, ${fade.toFixed(3)})`
+              : pt.bounced
+                ? `rgba(148, 215, 255, ${fade.toFixed(3)})`
+                : `rgba(255, 240, 200, ${fade.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, Math.max(2.1, (isLocked ? 4.4 : 3.8) - i * 0.05), 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
 
-        const orbGrad = ctx.createRadialGradient(orbX - 4, orbY - 5, 2, orbX, orbY, geom.orbR);
-        orbGrad.addColorStop(0, '#fff8dd');
-        orbGrad.addColorStop(0.5, '#f0b949');
-        orbGrad.addColorStop(1, '#8c5a0a');
-        ctx.fillStyle = orbGrad;
+        // Subtle wooden pedestal base
+        ctx.strokeStyle = '#6c4928';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(orbX, orbY, geom.orbR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fff3c4';
-        ctx.lineWidth = 2;
+        ctx.moveTo(geom.anchorX, forkBaseY);
+        ctx.lineTo(geom.anchorX, forkTopY + 18);
         ctx.stroke();
 
-        if (!sim.dragging && phaseRef.current === 'answering') {
-          const rPulse = geom.orbR + 6 + Math.sin(sim.time * 3.5) * 3;
-          ctx.strokeStyle = 'rgba(240, 185, 73, 0.55)';
-          ctx.lineWidth = 1.8;
+        // Left & right fork prongs
+        ctx.strokeStyle = '#5c3c1f';
+        ctx.lineWidth = 7.5;
+        ctx.beginPath();
+        ctx.moveTo(geom.anchorX, forkTopY + 18);
+        ctx.lineTo(leftForkX, forkTopY);
+        ctx.moveTo(geom.anchorX, forkTopY + 18);
+        ctx.lineTo(rightForkX, forkTopY);
+        ctx.stroke();
+
+        // Gold collar band
+        ctx.strokeStyle = '#e0ae47';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(geom.anchorX - 8, forkTopY + 20);
+        ctx.lineTo(geom.anchorX + 8, forkTopY + 20);
+        ctx.stroke();
+
+        // Elastic gold sling bands behind & around the orb
+        ctx.strokeStyle = '#e5c176';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(leftForkX, forkTopY + 1);
+        ctx.lineTo(pouchX, pouchY);
+        ctx.lineTo(rightForkX, forkTopY + 1);
+        ctx.stroke();
+
+        if (!sim.projectile.active) {
+          const orbGrad = ctx.createRadialGradient(orbX - 4, orbY - 5, 2, orbX, orbY, geom.orbR);
+          orbGrad.addColorStop(0, '#fff8dd');
+          orbGrad.addColorStop(0.5, '#f0b949');
+          orbGrad.addColorStop(1, '#8c5a0a');
+          ctx.fillStyle = orbGrad;
           ctx.beginPath();
-          ctx.arc(orbX, orbY, rPulse, 0, Math.PI * 2);
+          ctx.arc(orbX, orbY, geom.orbR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fff3c4';
+          ctx.lineWidth = 2;
           ctx.stroke();
+
+          if (!sim.dragging && phaseRef.current === 'answering') {
+            const rPulse = geom.orbR + 6 + Math.sin(sim.time * 3.8) * 3;
+            ctx.strokeStyle = 'rgba(240, 185, 73, 0.58)';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(orbX, orbY, rPulse, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Subtle upward chevron hint so phones instantly see "shoot up!"
+            const bob = Math.sin(sim.time * 4.5) * 3;
+            ctx.strokeStyle = 'rgba(255, 226, 153, 0.52)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(geom.anchorX - 7, forkTopY - geom.orbR - 14 + bob);
+            ctx.lineTo(geom.anchorX, forkTopY - geom.orbR - 21 + bob);
+            ctx.lineTo(geom.anchorX + 7, forkTopY - geom.orbR - 14 + bob);
+            ctx.stroke();
+          }
         }
+      } else {
+        const backForkX = geom.anchorX - (geom.isCompact ? 8 : 10);
+        const frontForkX = geom.anchorX + (geom.isCompact ? 8 : 10);
+
+        ctx.strokeStyle = '#6c4928';
+        ctx.lineWidth = geom.isCompact ? 11 : 14;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(geom.anchorX, forkBaseY);
+        ctx.lineTo(geom.anchorX, forkTopY + 30);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#4e331b';
+        ctx.lineWidth = geom.isCompact ? 8 : 10;
+        ctx.beginPath();
+        ctx.moveTo(geom.anchorX, forkTopY + 34);
+        ctx.lineTo(backForkX, forkTopY);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#d9b56c';
+        ctx.lineWidth = geom.isCompact ? 3 : 4;
+        ctx.beginPath();
+        ctx.moveTo(backForkX, forkTopY + 2);
+        ctx.lineTo(pouchX, pouchY);
+        ctx.stroke();
+
+        // Predicted parabolic arc while dragging (accounts for crosswind too!)
+        if (sim.dragging) {
+          const vx = -sim.pullX * geom.launchScale;
+          const vy = -sim.pullY * geom.launchScale;
+          const isLocked = Boolean(sim.lockOnKey);
+          for (let i = 1; i <= 24; i++) {
+            const t = i * 0.038;
+            const px = orbX + vx * t + 0.5 * geom.windAx * t * t;
+            const py = orbY + vy * t + 0.5 * geom.gravity * t * t;
+            if (py > geom.groundY || px > w) break;
+            ctx.fillStyle = isLocked
+              ? `rgba(255, 224, 110, ${Math.max(0.2, 0.98 - i * 0.032).toFixed(3)})`
+              : `rgba(255, 240, 200, ${Math.max(0.14, 0.88 - i * 0.035).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(2, (isLocked ? 4.8 : 4.2) - i * 0.12), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        if (!sim.projectile.active) {
+          // Stitched leather pouch cradling the orb
+          if (sim.dragging) {
+            const pullAngle = Math.atan2(orbY - forkTopY, orbX - geom.anchorX);
+            ctx.save();
+            ctx.translate(orbX, orbY);
+            ctx.rotate(pullAngle);
+            ctx.fillStyle = '#4e2f16';
+            ctx.strokeStyle = '#c49450';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(-geom.orbR * 0.35, 0, geom.orbR * 0.58, geom.orbR * 1.12, 0, -Math.PI * 0.65, Math.PI * 0.65);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          const orbGrad = ctx.createRadialGradient(orbX - 4, orbY - 5, 2, orbX, orbY, geom.orbR);
+          orbGrad.addColorStop(0, '#fff8dd');
+          orbGrad.addColorStop(0.5, '#f0b949');
+          orbGrad.addColorStop(1, '#8c5a0a');
+          ctx.fillStyle = orbGrad;
+          ctx.beginPath();
+          ctx.arc(orbX, orbY, geom.orbR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fff3c4';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          if (!sim.dragging && phaseRef.current === 'answering') {
+            const rPulse = geom.orbR + 6 + Math.sin(sim.time * 3.5) * 3;
+            ctx.strokeStyle = 'rgba(240, 185, 73, 0.55)';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(orbX, orbY, rPulse, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        ctx.strokeStyle = '#f0cb82';
+        ctx.lineWidth = geom.isCompact ? 3 : 4;
+        ctx.beginPath();
+        ctx.moveTo(pouchX, pouchY);
+        ctx.lineTo(frontForkX, forkTopY + 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#8b5f35';
+        ctx.lineWidth = geom.isCompact ? 8 : 10;
+        ctx.beginPath();
+        ctx.moveTo(geom.anchorX, forkTopY + 34);
+        ctx.lineTo(frontForkX, forkTopY);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#e0ae47';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(geom.anchorX - 7, forkTopY + 38);
+        ctx.lineTo(geom.anchorX + 7, forkTopY + 38);
+        ctx.stroke();
       }
-
-      ctx.strokeStyle = '#f0cb82';
-      ctx.lineWidth = geom.isCompact ? 3 : 4;
-      ctx.beginPath();
-      ctx.moveTo(pouchX, pouchY);
-      ctx.lineTo(frontForkX, forkTopY + 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#8b5f35';
-      ctx.lineWidth = geom.isCompact ? 8 : 10;
-      ctx.beginPath();
-      ctx.moveTo(geom.anchorX, forkTopY + 34);
-      ctx.lineTo(frontForkX, forkTopY);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#e0ae47';
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.moveTo(geom.anchorX - 7, forkTopY + 38);
-      ctx.lineTo(geom.anchorX + 7, forkTopY + 38);
-      ctx.stroke();
       ctx.restore();
 
       // Active projectile + comet trail
@@ -1133,7 +1515,7 @@ export function RelicRange({
     const sim = simRef.current;
     const geom = getGeometry(sim.width, sim.height, sim.time, clearedCountRef.current);
 
-    // 1. Direct tap/click on any target pillar A–D (auto-fires graceful ballistic lob!)
+    // 1. Direct tap/click on any target orb/pillar A–D (auto-fires graceful shot!)
     for (const target of geom.targets) {
       const dx = x - target.x;
       const dy = y - target.y;
@@ -1143,7 +1525,19 @@ export function RelicRange({
       }
     }
 
-    // 2. Generous slingshot drag capture: anywhere on the left ~38% of the range or near the fork
+    // 2. Generous aim capture:
+    //    - Vertical ball-pop mode (phones): grab anywhere on the lower arena to aim or pull back!
+    //    - Horizontal mode (desktop): grab near the fork or left ~38% of the range.
+    if (geom.isVertical) {
+      const aim = computeVerticalAimDir(x, y, geom.anchorX, geom.anchorY);
+      sim.dragging = true;
+      sim.verticalAimDirX = aim.dirX;
+      sim.verticalAimDirY = aim.dirY;
+      sim.verticalPullDist = Math.max(18, aim.dist);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
     const adx = x - geom.anchorX;
     const ady = y - geom.anchorY;
     if (x <= sim.width * 0.38 || adx * adx + ady * ady <= 105 * 105) {
@@ -1166,6 +1560,13 @@ export function RelicRange({
     const geom = getGeometry(sim.width, sim.height, sim.time, clearedCountRef.current);
 
     if (sim.dragging) {
+      if (geom.isVertical) {
+        const aim = computeVerticalAimDir(x, y, geom.anchorX, geom.anchorY);
+        sim.verticalAimDirX = aim.dirX;
+        sim.verticalAimDirY = aim.dirY;
+        sim.verticalPullDist = aim.dist;
+        return;
+      }
       let dx = x - geom.anchorX;
       let dy = y - geom.anchorY;
       const dist = Math.hypot(dx, dy);
@@ -1194,13 +1595,40 @@ export function RelicRange({
     const sim = simRef.current;
     if (!sim.dragging) return;
     sim.dragging = false;
+    const geom = getGeometry(sim.width, sim.height, sim.time, clearedCountRef.current);
+
+    if (geom.isVertical) {
+      if (sim.verticalPullDist < 10) {
+        sim.verticalPullDist = 0;
+        return;
+      }
+      const recoil = Math.min(24, Math.max(10, sim.verticalPullDist * 0.4));
+      sim.projectile = {
+        active: true,
+        x: geom.anchorX,
+        y: geom.anchorY,
+        vx: sim.verticalAimDirX * geom.launchSpeed,
+        vy: sim.verticalAimDirY * geom.launchSpeed,
+        trail: [],
+        source: 'drag',
+        vertical: true,
+        bounced: false,
+      };
+      sim.bandRecoilX = -sim.verticalAimDirX * recoil;
+      sim.bandRecoilY = -sim.verticalAimDirY * recoil;
+      sim.bandRecoilVx = sim.verticalAimDirX * recoil * 4.5;
+      sim.bandRecoilVy = sim.verticalAimDirY * recoil * 4.5;
+      sim.verticalPullDist = 0;
+      soundEngine.playLaunch();
+      return;
+    }
+
     const pullDist = Math.hypot(sim.pullX, sim.pullY);
     if (pullDist < 14) {
       sim.pullX = 0;
       sim.pullY = 0;
       return;
     }
-    const geom = getGeometry(sim.width, sim.height, sim.time, clearedCountRef.current);
     sim.projectile = {
       active: true,
       x: geom.anchorX + sim.pullX,
@@ -1209,6 +1637,8 @@ export function RelicRange({
       vy: -sim.pullY * geom.launchScale,
       trail: [],
       source: 'drag',
+      vertical: false,
+      bounced: false,
     };
     sim.bandRecoilX = sim.pullX;
     sim.bandRecoilY = sim.pullY;
@@ -1330,7 +1760,7 @@ export function RelicRange({
 
           <span className="text-[10.5px] sm:text-xs text-[#f3efe6]/78 text-right truncate">
             <span className="hidden sm:inline">Drag sling, tap pillar A–D, or press 1–4</span>
-            <span className="sm:hidden">Drag sling or tap target A–D</span>
+            <span className="sm:hidden">Aim &amp; pop A–D · Bank off walls!</span>
           </span>
         </div>
       </div>
